@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import {
     ActivityIndicator,
     Alert,
+    Image,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -13,11 +14,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useGameProgress } from '../hooks/useGameProgress';
 
+import {
+    getWeaponImageUri,
+} from '../services/weaponService';
+
 export default function ArsenalScreen() {
   const {
     game,
     status,
-    setStatus,
     totalAttack,
     experienceProgress,
     gainExperience,
@@ -26,13 +30,20 @@ export default function ArsenalScreen() {
     resetGame,
     saveProgress,
     loadProgress,
+    downloadLegendaryWeapon,
     isSaving,
     isLoading,
+    isDownloading,
     isBusy,
     hasSaveFile,
   } = useGameProgress();
 
   const { hero, weapon } = game;
+
+  const localWeaponUri = getWeaponImageUri(weapon);
+
+  const isLegendaryEquipped =
+    weapon.id === 'dragonfire-blade';
 
   const statusColors = {
     idle: '#B8ADC8',
@@ -40,6 +51,13 @@ export default function ArsenalScreen() {
     error: '#FF7979',
     warning: '#E8BE65',
     loading: '#60C5FF',
+  };
+
+  const rarityColors = {
+    common: '#B8ADC8',
+    rare: '#60C5FF',
+    epic: '#C084FC',
+    legendary: '#E8BE65',
   };
 
   const handleBack = () => {
@@ -57,7 +75,7 @@ export default function ArsenalScreen() {
   const handleReset = () => {
     Alert.alert(
       'Reset Hero',
-      'Restore default statistics? Your saved game will not be deleted.',
+      'Restore default statistics? Saved progress and downloaded weapons will not be deleted.',
       [
         {
           text: 'Cancel',
@@ -160,9 +178,7 @@ export default function ArsenalScreen() {
 
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
-              <Text style={styles.statLabel}>
-                Health
-              </Text>
+              <Text style={styles.statLabel}>Health</Text>
 
               <Text
                 style={[styles.statValue, styles.health]}
@@ -176,9 +192,7 @@ export default function ArsenalScreen() {
             </View>
 
             <View style={styles.statBox}>
-              <Text style={styles.statLabel}>
-                Attack
-              </Text>
+              <Text style={styles.statLabel}>Attack</Text>
 
               <Text
                 style={[styles.statValue, styles.attack]}
@@ -192,9 +206,7 @@ export default function ArsenalScreen() {
             </View>
 
             <View style={styles.statBox}>
-              <Text style={styles.statLabel}>
-                Defense
-              </Text>
+              <Text style={styles.statLabel}>Defense</Text>
 
               <Text
                 style={[styles.statValue, styles.defense]}
@@ -211,24 +223,62 @@ export default function ArsenalScreen() {
 
         {/* Equipped weapon */}
 
-        <View style={styles.card}>
+        <View
+          style={[
+            styles.card,
+            isLegendaryEquipped && styles.legendaryCard,
+          ]}
+        >
           <Text style={styles.sectionTitle}>
             EQUIPPED WEAPON
           </Text>
 
           <View style={styles.weaponRow}>
-            <View style={styles.weaponImage}>
-              <Text style={styles.weaponIcon}>
-                {weapon.downloaded ? '⚔️' : '🗡️'}
-              </Text>
+            <View
+              style={[
+                styles.weaponImage,
+                isLegendaryEquipped &&
+                  styles.legendaryImage,
+              ]}
+            >
+              {weapon.downloaded ? (
+                localWeaponUri ? (
+                  <Image
+                    source={{ uri: localWeaponUri }}
+                    style={styles.weaponPicture}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <Text style={styles.weaponIcon}>⚔️</Text>
+                )
+              ) : (
+                <Image
+                  source={require('../../assets/weapons/iron-sword.png')}
+                  style={styles.weaponPicture}
+                  resizeMode="contain"
+                />
+              )}
             </View>
 
             <View style={styles.weaponInformation}>
-              <Text style={styles.weaponName}>
+              <Text
+                style={[
+                  styles.weaponName,
+                  isLegendaryEquipped &&
+                    styles.legendaryName,
+                ]}
+              >
                 {weapon.name}
               </Text>
 
-              <Text style={styles.rarity}>
+              <Text
+                style={[
+                  styles.rarity,
+                  {
+                    color: rarityColors[weapon.rarity],
+                  },
+                ]}
+              >
                 {weapon.rarity.charAt(0).toUpperCase() +
                   weapon.rarity.slice(1)}{' '}
                 Weapon
@@ -245,9 +295,15 @@ export default function ArsenalScreen() {
               <Text style={styles.sourceText}>
                 Source:{' '}
                 {weapon.downloaded
-                  ? 'Downloaded resource'
-                  : 'Local resource'}
+                  ? 'Downloaded local resource'
+                  : 'Bundled local resource'}
               </Text>
+
+              {weapon.downloaded && !localWeaponUri && (
+                <Text style={styles.imageWarning}>
+                  Local image missing. Download again.
+                </Text>
+              )}
             </View>
           </View>
         </View>
@@ -346,24 +402,36 @@ export default function ArsenalScreen() {
             +35 Attack · +15% Critical Chance
           </Text>
 
+          {isLegendaryEquipped && (
+            <View style={styles.equippedBadge}>
+              <Text style={styles.equippedBadgeText}>
+                ✓ LEGENDARY WEAPON EQUIPPED
+              </Text>
+            </View>
+          )}
+
           <Pressable
             style={({ pressed }) => [
               styles.downloadButton,
               (pressed || isBusy) && styles.pressed,
             ]}
             disabled={isBusy}
-            onPress={() =>
-              setStatus({
-                type: 'idle',
-                message:
-                  'Weapon downloading will be implemented in Step 7.',
-              })
-            }
+            onPress={downloadLegendaryWeapon}
           >
-            <Text style={styles.downloadButtonText}>
-              ↓ DOWNLOAD WEAPON
-            </Text>
+            {isDownloading ? (
+              <ActivityIndicator color="#17141F" />
+            ) : (
+              <Text style={styles.downloadButtonText}>
+                {isLegendaryEquipped
+                  ? '↻ LOAD WEAPON AGAIN'
+                  : '↓ DOWNLOAD WEAPON'}
+              </Text>
+            )}
           </Pressable>
+
+          <Text style={styles.downloadNote}>
+            Download once. Available offline afterwards.
+          </Text>
         </View>
 
         {/* Save and load menu */}
@@ -631,14 +699,19 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   weaponImage: {
-    width: 100,
-    height: 110,
+    width: 110,
+    height: 120,
     borderRadius: 12,
     backgroundColor: '#17141F',
     borderWidth: 1,
     borderColor: '#655873',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  weaponPicture: {
+    width: '100%',
+    height: '100%',
   },
   weaponIcon: {
     fontSize: 60,
@@ -667,6 +740,21 @@ const styles = StyleSheet.create({
     color: '#857991',
     fontSize: 11,
     marginTop: 6,
+  },
+  imageWarning: {
+    color: '#FF7979',
+    fontSize: 11,
+    marginTop: 6,
+  },
+  legendaryCard: {
+    borderColor: '#9B7435',
+  },
+  legendaryImage: {
+    borderColor: '#E8BE65',
+    backgroundColor: '#30283D',
+  },
+  legendaryName: {
+    color: '#E8BE65',
   },
   actionButton: {
     flex: 1,
@@ -718,12 +806,34 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     alignItems: 'center',
     marginTop: 14,
+    minHeight: 48,
+    justifyContent: 'center',
   },
   downloadButtonText: {
     color: '#17141F',
     fontSize: 14,
     fontWeight: '900',
     letterSpacing: 1,
+  },
+  downloadNote: {
+    color: '#B8ADC8',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 10,
+  },
+  equippedBadge: {
+    backgroundColor: '#284536',
+    borderColor: '#3D7654',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  equippedBadgeText: {
+    color: '#68D391',
+    fontSize: 11,
+    fontWeight: 'bold',
   },
   buttonRow: {
     flexDirection: 'row',

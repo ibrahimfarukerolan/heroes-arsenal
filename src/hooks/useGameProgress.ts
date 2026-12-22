@@ -1,3 +1,4 @@
+
 import {
     useCallback,
     useEffect,
@@ -12,6 +13,10 @@ import {
     saveFileExists,
     saveGame,
 } from '../services/saveGameService';
+
+import {
+    downloadWeapon,
+} from '../services/weaponService';
 
 import type {
     GameProgress,
@@ -31,6 +36,7 @@ export function useGameProgress() {
 
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [hasSaveFile, setHasSaveFile] = useState(false);
 
   const busyRef = useRef(true);
@@ -235,6 +241,10 @@ export function useGameProgress() {
   };
 
   const restoreGame = (savedGame: GameProgress) => {
+    if (busyRef.current) {
+      return;
+    }
+
     setGame({
       ...savedGame,
       hero: { ...savedGame.hero },
@@ -257,7 +267,7 @@ export function useGameProgress() {
     setStatus({
       type: 'warning',
       message:
-        'Hero reset. Your saved game has not been deleted.',
+        'Hero reset. Saved progress and downloaded weapons have not been deleted.',
     });
   };
 
@@ -306,6 +316,49 @@ export function useGameProgress() {
     }
   };
 
+  const downloadLegendaryWeapon = async () => {
+    if (busyRef.current) {
+      return;
+    }
+
+    busyRef.current = true;
+    setIsDownloading(true);
+
+    setStatus({
+      type: 'loading',
+      message: 'Checking local weapon storage...',
+    });
+
+    try {
+      const result = await downloadWeapon();
+
+      setGame(previous => ({
+        ...previous,
+        weapon: { ...result.weapon },
+      }));
+
+      setStatus({
+        type: 'success',
+        message: result.fromCache
+          ? 'Dragonfire Blade loaded from local storage and equipped!'
+          : 'Dragonfire Blade downloaded and equipped successfully!',
+      });
+    } catch (error) {
+      console.error('Weapon operation error:', error);
+
+      setStatus({
+        type: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Weapon download failed.',
+      });
+    } finally {
+      busyRef.current = false;
+      setIsDownloading(false);
+    }
+  };
+
   const totalAttack =
     game.hero.baseAttack + game.weapon.attackBonus;
 
@@ -315,7 +368,8 @@ export function useGameProgress() {
       game.hero.experienceToNextLevel
   );
 
-  const isBusy = isSaving || isLoading;
+  const isBusy =
+    isSaving || isLoading || isDownloading;
 
   return {
     game,
@@ -331,8 +385,10 @@ export function useGameProgress() {
     resetGame,
     saveProgress,
     loadProgress,
+    downloadLegendaryWeapon,
     isSaving,
     isLoading,
+    isDownloading,
     isBusy,
     hasSaveFile,
   };

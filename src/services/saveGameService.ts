@@ -1,14 +1,18 @@
+
 import { File, Paths } from 'expo-file-system';
 
 import type { GameProgress } from '../types/game';
 import { isValidGameProgress } from './gameValidator';
 
 const SAVE_FILE_NAME = 'savegame.json';
+const TEMP_FILE_NAME = 'savegame-temp.json';
+const BACKUP_FILE_NAME = 'savegame-backup.json';
 
 export type LoadGameResult =
   | {
       status: 'success';
       game: GameProgress;
+      recovered?: boolean;
     }
   | {
       status: 'missing';
@@ -24,16 +28,74 @@ export type LoadGameResult =
     };
 
 function getSaveFile(): File {
-  return new File(
-    Paths.document,
-    SAVE_FILE_NAME
-  );
+  return new File(Paths.document, SAVE_FILE_NAME);
+}
+
+function getTempFile(): File {
+  return new File(Paths.document, TEMP_FILE_NAME);
+}
+
+function getBackupFile(): File {
+  return new File(Paths.document, BACKUP_FILE_NAME);
+}
+
+function deleteIfExists(file: File): void {
+  if (file.exists) {
+    file.delete();
+  }
+}
+
+async function readGameFile(
+  file: File
+): Promise<LoadGameResult> {
+  try {
+    if (!file.exists) {
+      return {
+        status: 'missing',
+        message: 'No saved game found.',
+      };
+    }
+
+    const content = await file.text();
+
+    let data: unknown;
+
+    try {
+      data = JSON.parse(content);
+    } catch {
+      return {
+        status: 'corrupted',
+        message: 'The save file contains invalid JSON.',
+      };
+    }
+
+    if (!isValidGameProgress(data)) {
+      return {
+        status: 'corrupted',
+        message: 'The save file contains invalid game data.',
+      };
+    }
+
+    return {
+      status: 'success',
+      game: data,
+    };
+  } catch (error) {
+    console.error('File reading error:', error);
+
+    return {
+      status: 'error',
+      message: 'Unable to read the save file.',
+    };
+  }
 }
 
 export async function saveGame(
   game: GameProgress
 ): Promise<GameProgress> {
   const saveFile = getSaveFile();
+  const tempFile = getTempFile();
+  const backupFile = getBackupFile();
 
   const updatedGame: GameProgress = {
     ...game,
@@ -46,18 +108,36 @@ export async function saveGame(
     throw new Error('Invalid game progress.');
   }
 
-  const jsonContent = JSON.stringify(
-    updatedGame,
-    null,
-    2
-  );
-
   try {
-    if (!saveFile.exists) {
-      saveFile.create();
+    const jsonContent = JSON.stringify(
+      updatedGame,
+      null,
+      2
+    );
+
+    deleteIfExists(tempFile);
+
+    tempFile.create();
+    tempFile.write(jsonContent);
+
+    const verification = await readGameFile(tempFile);
+
+    if (verification.status !== 'success') {
+      throw new Error('Temporary save verification failed.');
     }
 
-    saveFile.write(jsonContent);
+    if (saveFile.exists) {
+      const previousSave = await readGameFile(saveFile);
+
+      if (previousSave.status === 'success') {
+        deleteIfExists(backupFile);
+        saveFile.copy(backupFile);
+      }
+
+      deleteIfExists(saveFile);
+    }
+
+    tempFile.move(saveFile);
 
     console.log('Game saved successfully.');
     console.log('Save file URI:', saveFile.uri);
@@ -67,64 +147,74 @@ export async function saveGame(
   } catch (error) {
     console.error('Save game error:', error);
 
-    throw new Error(
-      'Unable to save game progress.'
-    );
+    try {
+      const mainFile = getSaveFile();
+      const backup = getBackupFile();
+
+      if (!mainFile.exists && backup.exists) {
+        const result = await readGameFile(backup);
+
+        if (result.status === 'success') {
+          backup.copy(mainFile);
+        }
+      }
+    } catch (recoveryError) {
+      console.error(
+        'Backup recovery error:',
+        recoveryError
+      );
+    }
+
+    throw new Error('Unable to save game progress.');
   }
 }
 
 export async function loadGame(): Promise<LoadGameResult> {
-  try {
-    const saveFile = getSaveFile();
+  const mainResult = await readGameFile(getSaveFile());
 
-    if (!saveFile.exists) {
-      return {
-        status: 'missing',
-        message: 'No saved game found.',
-      };
-    }
-
-    const content = await saveFile.text();
-
-    let parsedData: unknown;
-
-    try {
-      parsedData = JSON.parse(content);
-    } catch (error) {
-      console.error('Invalid JSON:', error);
-
-      return {
-        status: 'corrupted',
-        message: 'The save file contains invalid JSON.',
-      };
-    }
-
-    if (!isValidGameProgress(parsedData)) {
-      return {
-        status: 'corrupted',
-        message: 'The save file contains invalid game data.',
-      };
-    }
-
+  if (mainResult.status === 'success') {
     console.log('Game loaded successfully.');
-    console.log('Loaded JSON:', parsedData);
+
+    return mainResult;
+  }
+
+  const backupResult = await readGameFile(
+    getBackupFile()
+  );
+
+  if (backupResult.status === 'success') {
+    console.warn('Game recovered from backup.');
 
     return {
       status: 'success',
-      game: parsedData,
-    };
-  } catch (error) {
-    console.error('Load game error:', error);
-
-    return {
-      status: 'error',
-      message: 'Unable to read the save file.',
+      game: backupResult.game,
+      recovered: true,
     };
   }
+
+  const tempResult = await readGameFile(
+    getTempFile()
+  );
+
+  if (tempResult.status === 'success') {
+    console.warn('Game recovered from temporary save.');
+
+    return {
+      status: 'success',
+      game: tempResult.game,
+      recovered: true,
+    };
+  }
+
+  return mainResult;
 }
 
 export function saveFileExists(): boolean {
-  return getSaveFile().exists;
+  return (
+    getSaveFile().exists ||
+    getBackupFile().exists ||
+    getTempFile().exists
+  );
 }
 
 export function getSaveFileUri(): string {
