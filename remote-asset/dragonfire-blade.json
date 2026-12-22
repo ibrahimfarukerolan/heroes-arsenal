@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "dragonfire-blade",
+  "name": "Dragonfire Blade",
+  "rarity": "legendary",
+  "attackBonus": 35,
+  "criticalChance": 15,
+  "description": "A legendary blade forged in ancient dragonfire, containing powerful magical energy.",
+  "imageFile": "dragonfire-blade.png"
+}
